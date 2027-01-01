@@ -1,16 +1,14 @@
-
+// CAP455 CA4 - Mobile Phone Repair Parts Ledger (C++17)
+// Build: g++ -std=c++17 -Wall -Wextra -o ledger CA4.cpp
 #include <algorithm>
-#include <ctime>
-#include <filesystem>
 #include <fstream>
-#include <iomanip>
 #include <iostream>
 #include <list>
-#include <sstream>
-#include <stack>
 #include <string>
 #include <vector>
 using namespace std;
+
+// ===================== LAYER 1: MODEL AND CUSTOM EXCEPTION =====================
 class LedgerException : public exception {
     string msg;
 public:
@@ -24,6 +22,7 @@ struct Part {
     double price = 0;
     int qty = 0;
     char grade = 'A';
+
     // Checks every field; throws LedgerException on bad data.
     void validate() const {
         if (id < 1 || id > 999999) throw LedgerException("Id must be 1 to 999999");
@@ -34,16 +33,17 @@ struct Part {
         if (qty < 0) throw LedgerException("Quantity cannot be negative");
         if (grade != 'A' && grade != 'B' && grade != 'C') throw LedgerException("Grade must be A, B or C");
     }
-    string toCsv() const {
-        ostringstream os;
-        os << id << ',' << name << ',' << brand << ',' << fixed << setprecision(2) << price << ',' << qty << ',' << grade;
-        return os.str();
+    void writeCsvRow(ostream& os) const {
+        os << id << ',' << name << ',' << brand << ',' << price << ',' << qty << ',' << grade << '\n';
     }
     static Part fromCsv(const string& line) {
         vector<string> f;
-        string cell;
-        stringstream ss(line);
-        while (getline(ss, cell, ',')) f.push_back(cell);
+        size_t start = 0, comma;
+        while ((comma = line.find(',', start)) != string::npos) {   // split at commas
+            f.push_back(line.substr(start, comma - start));
+            start = comma + 1;
+        }
+        f.push_back(line.substr(start));
         if (f.size() != 6 || f[5].size() != 1) throw LedgerException("Bad CSV row: " + line);
         Part p;
         try {
@@ -56,20 +56,42 @@ struct Part {
 };
 
 ostream& operator<<(ostream& os, const Part& p) {
-    return os << left << setw(7) << p.id << setw(22) << p.name << setw(12) << p.brand << right << fixed
-              << setprecision(2) << setw(10) << p.price << setw(6) << p.qty << setw(7) << p.grade;
+    os << left;
+    os.width(7);  os << p.id;
+    os.width(22); os << p.name;
+    os.width(12); os << p.brand;
+    os << right << fixed;
+    os.precision(2);
+    os.width(10); os << p.price;
+    os.width(6);  os << p.qty;
+    os.width(7);  os << p.grade;
+    return os;
 }
-// Function template : print any container of records.
+
+// Prints the column headings of the part table.
+void printHeader() {
+    cout << left;
+    cout.width(7);  cout << "ID";
+    cout.width(22); cout << "Name";
+    cout.width(12); cout << "Brand";
+    cout << right;
+    cout.width(10); cout << "Price";
+    cout.width(6);  cout << "Qty";
+    cout.width(7);  cout << "Grade";
+    cout << '\n' << string(64, '-') << '\n';
+}
+
+// ===================== TEMPLATES =====================
+// Function template 1: print any container of records.
 template <typename C>
 void printAll(const C& c) {
     if (c.empty()) { cout << "  (no parts)\n"; return; }
-    cout << left << setw(7) << "ID" << setw(22) << "Name" << setw(12) << "Brand" << right << setw(10) << "Price"
-         << setw(6) << "Qty" << setw(7) << "Grade" << '\n' << string(64, '-') << '\n';
+    printHeader();
     for (const auto& x : c) cout << x << '\n';
     cout << "  " << c.size() << " part(s)\n";
 }
 
-// Function template : read a number safely (cin.fail / clear / ignore).
+// Function template 2: read a number safely (cin.fail / clear / ignore).
 template <typename T>
 T readNumber(const string& prompt) {
     cout << prompt;
@@ -85,23 +107,23 @@ T readNumber(const string& prompt) {
     return v;
 }
 
-// Class template : undo history built on std::stack.
+// Class template 1: undo history built on std::vector (last in, first out).
 template <typename T>
 class UndoStack {
-    stack<T> st;
+    vector<T> st;
 public:
-    void push(const T& t) { st.push(t); }
+    void push(const T& t) { st.push_back(t); }
     bool empty() const { return st.empty(); }
-    void clear() { while (!st.empty()) st.pop(); }
+    void clear() { st.clear(); }
     T pop() {
         if (st.empty()) throw LedgerException("Nothing to undo");
-        T t = st.top();
-        st.pop();
+        T t = st.back();
+        st.pop_back();
         return t;
     }
 };
 
-// Class template : generic repository on std::vector.
+// Class template 2: generic repository on std::vector.
 template <typename T>
 class Repository {
     vector<T> items;
@@ -129,14 +151,15 @@ class Ledger {
     Repository<Part> repo;
     UndoStack<Action> undoStack;
     list<string> log;            // activity log
-    const string dir = "data";
-    const string file = "data/parts.csv";
+    const string file = "parts.csv";
 
     void writeCsv(const string& path) const {
         ofstream out(path);
         if (!out) throw LedgerException("Cannot write file " + path);
         out << "id,name,brand,price,quantity,grade\n";
-        for (const auto& p : repo.all()) out << p.toCsv() << '\n';
+        out << fixed;
+        out.precision(2);
+        for (const auto& p : repo.all()) p.writeCsvRow(out);
     }
     int readCsv(const string& path) {   // returns number of bad rows skipped
         ifstream in(path);
@@ -160,7 +183,6 @@ class Ledger {
     }
 public:
     static const int LOW = 5;
-    Ledger() { filesystem::create_directories(dir); }
     const vector<Part>& parts() const { return repo.all(); }
     const list<string>& history() const { return log; }
 
@@ -222,26 +244,25 @@ public:
     double totalValue() const { double s = 0; for (const auto& p : repo.all()) s += p.price * p.qty; return s; }
 
     void save() const { writeCsv(file); }
-    void exportCsv() const { writeCsv(dir + "/export.csv"); }
-    int load() { return filesystem::exists(file) ? readCsv(file) : 0; }
+    void exportCsv() const { writeCsv("export.csv"); }
+    int load() { return fileExists(file) ? readCsv(file) : 0; }
+    static bool fileExists(const string& path) { return ifstream(path).good(); }
+    static string backupName(int n) { return "backup_" + to_string(n) + ".csv"; }
+    static int lastBackup() {           // backups are numbered 1, 2, 3 ...
+        int n = 0;
+        while (fileExists(backupName(n + 1))) n++;
+        return n;
+    }
     string backup() const {
-        time_t t = time(nullptr);
-        char buf[32];
-        strftime(buf, sizeof buf, "%Y%m%d_%H%M%S", localtime(&t));
-        string path = dir + "/backup_" + buf + ".csv";
+        string path = backupName(lastBackup() + 1);
         writeCsv(path);
         return path;
     }
     string restoreLatest() {
-        vector<string> names;
-        for (const auto& e : filesystem::directory_iterator(dir)) {
-            string n = e.path().filename().string();
-            if (n.rfind("backup_", 0) == 0) names.push_back(e.path().string());
-        }
-        if (names.empty()) throw LedgerException("No backup file found");
-        sort(names.begin(), names.end());
-        readCsv(names.back());
-        return names.back();
+        int n = lastBackup();
+        if (n == 0) throw LedgerException("No backup file found");
+        readCsv(backupName(n));
+        return backupName(n);
     }
 };
 
@@ -305,19 +326,20 @@ int main() {
                     case 7: ledger.sortBy(readNumber<int>("Sort by 1 id, 2 name, 3 price, 4 qty: ")); printAll(ledger.parts()); break;
                     case 8: cout << "Quantity below " << Ledger::LOW << ":\n"; printAll(ledger.lowStock()); break;
                     case 9:
+                        cout.precision(2);
                         cout << "Total parts     : " << ledger.parts().size() << '\n'
                              << "Grade A / B / C : " << ledger.countGrade('A') << " / " << ledger.countGrade('B') << " / " << ledger.countGrade('C') << '\n'
                              << "Low stock       : " << ledger.countLow() << '\n'
                              << "Out of stock    : " << ledger.countZero() << '\n'
-                             << "Total value     : Rs " << fixed << setprecision(2) << ledger.totalValue() << '\n';
+                             << "Total value     : Rs " << fixed << ledger.totalValue() << '\n';
                         break;
-                    case 10: ledger.exportCsv(); cout << "Exported to data/export.csv\n"; break;
+                    case 10: ledger.exportCsv(); cout << "Exported to export.csv\n"; break;
                     case 11: cout << "Backup created: " << ledger.backup() << '\n'; break;
                     case 12: cout << "Restored from " << ledger.restoreLatest() << '\n'; break;
                     case 13: cout << ledger.undo() << '\n'; break;
                     case 14: {
                         int i = 1;
-                        for (const auto& s : ledger.history()) cout << setw(3) << i++ << ". " << s << '\n';
+                        for (const auto& s : ledger.history()) cout << i++ << ". " << s << '\n';
                         if (ledger.history().empty()) cout << "  (no activity yet)\n";
                         break;
                     }
