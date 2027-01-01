@@ -1,5 +1,4 @@
-// CAP455 CA4 - Mobile Phone Repair Parts Ledger (C++17)
-// Build: g++ -std=c++17 -Wall -Wextra -o ledger main.cpp
+
 #include <algorithm>
 #include <ctime>
 #include <filesystem>
@@ -12,8 +11,6 @@
 #include <string>
 #include <vector>
 using namespace std;
-''
-// ===================== LAYER 1: MODEL AND CUSTOM EXCEPTION =====================
 class LedgerException : public exception {
     string msg;
 public:
@@ -27,7 +24,6 @@ struct Part {
     double price = 0;
     int qty = 0;
     char grade = 'A';
-
     // Checks every field; throws LedgerException on bad data.
     void validate() const {
         if (id < 1 || id > 999999) throw LedgerException("Id must be 1 to 999999");
@@ -62,10 +58,8 @@ struct Part {
 ostream& operator<<(ostream& os, const Part& p) {
     return os << left << setw(7) << p.id << setw(22) << p.name << setw(12) << p.brand << right << fixed
               << setprecision(2) << setw(10) << p.price << setw(6) << p.qty << setw(7) << p.grade;
-},
-
-// ===================== TEMPLATES =====================
-// Function template 1: print any container of records.
+}
+// Function template : print any container of records.
 template <typename C>
 void printAll(const C& c) {
     if (c.empty()) { cout << "  (no parts)\n"; return; }
@@ -75,7 +69,7 @@ void printAll(const C& c) {
     cout << "  " << c.size() << " part(s)\n";
 }
 
-// Function template 2: read a number safely (cin.fail / clear / ignore).
+// Function template : read a number safely (cin.fail / clear / ignore).
 template <typename T>
 T readNumber(const string& prompt) {
     cout << prompt;
@@ -91,7 +85,7 @@ T readNumber(const string& prompt) {
     return v;
 }
 
-// Class template 1: undo history built on std::stack.
+// Class template : undo history built on std::stack.
 template <typename T>
 class UndoStack {
     stack<T> st;
@@ -107,7 +101,7 @@ public:
     }
 };
 
-// Class template 2: generic repository on std::vector.
+// Class template : generic repository on std::vector.
 template <typename T>
 class Repository {
     vector<T> items;
